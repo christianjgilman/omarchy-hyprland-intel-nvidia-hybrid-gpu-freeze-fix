@@ -1,9 +1,10 @@
-# Omarchy GPU freeze/crash fix: the Intel HD 530 is banned, everything runs on the GTX 1060
+# Omarchy / Hyprland hard freeze fix for Intel + NVIDIA hybrid laptops: ban the Intel iGPU, run everything on NVIDIA
 
 On December 5, 2026 at 07:08 an MSI GE62VR 6RF running Omarchy froze solid while a video played full screen in the Spotify app, and the laptop would not boot from its SSD for about 9.5 hours. The cause sits in the Intel HD 530's software stack: the i915 kernel driver, which had already hung five times in the two days before, and Chromium, which was quietly decoding video on the Intel GPU for a monitor driven by the NVIDIA card. The fix bans the Intel GPU completely. The kernel refuses to load its driver, the Intel userspace drivers are uninstalled, and the compositor, OpenGL, Vulkan, VA-API video decode, mpv, Chromium and Electron all point at the GTX 1060. A check at every login confirms it and pops up a notification. The kernel is also set to print a trace and reboot after a lockup, instead of hanging forever with nothing in the log.
 
 Everything below was applied and verified on the laptop on December 5, 2026, including after a reboot. All times are CET (UTC+1).
 
+- [Does this match your problem?](#does-this-match-your-problem)
 - [The machine](#the-machine)
 - [What happened](#what-happened)
 - [What the logs show](#what-the-logs-show)
@@ -15,6 +16,28 @@ Everything below was applied and verified on the laptop on December 5, 2026, inc
 - [If it ever freezes again](#if-it-ever-freezes-again)
 - [Install, re-apply or undo](#install-re-apply-or-undo)
 - [Sources](#sources)
+
+## Does this match your problem?
+
+This repository is for Linux laptops with an Intel integrated GPU and an NVIDIA GPU (Optimus / hybrid graphics, no MUX) that freeze or crash under Hyprland. It was written on Omarchy (Arch Linux) with an Intel HD 530 (Skylake, i915) and a GTX 1060 Mobile (Pascal, nvidia-580xx), but the same failure applies to other Intel + NVIDIA laptops. Signs that match:
+
+- The whole machine hard-freezes, often during video playback, and `journalctl -b -1` simply stops with no error, no kernel panic, no Oops, no lockup trace.
+- The external monitors (on NVIDIA) freeze on their last frame while the laptop panel (on Intel) shows checkerboard blocks, colored squares, horizontal lines or static.
+- After the freeze the laptop will not boot from its SSD for a while, but a USB installer boots fine.
+- Kernel log lines like these:
+
+```
+i915 0000:00:02.0: [drm] Resetting rcs0 for preemption time out
+i915 0000:00:02.0: [drm] Hyprland[…] context reset due to GPU hang
+i915 0000:00:02.0: [drm] GPU HANG: ecode 9:1:85dffffb, in Hyprland […]
+[nvidia-drm] [GPU ID 0x00000100] Failed to map NvKmsKapiMemory
+traps: Media[…] trap invalid opcode … in chromium
+```
+
+- Hyprland crashes (SIGABRT, aquamarine segfault) when the NVIDIA-driven external monitors are in use.
+- `vainfo` shows the `Intel iHD driver`, meaning Chromium, Chrome apps (Spotify, YouTube "Install app" windows) and Electron apps decode video on the Intel GPU even though the monitor is on NVIDIA.
+
+Keywords: Omarchy, Hyprland, aquamarine, Arch Linux, Wayland, Intel HD 530, Skylake, i915, xe, NVIDIA GTX 1060, Pascal, nvidia-580xx, 580.178.04, Optimus, PRIME, hybrid graphics, dual GPU, iGPU, dGPU, AQ_DRM_DEVICES, VA-API, NVDEC, libva-nvidia-driver, nvidia-vaapi-driver, Chromium, XWayland, ozone-platform, Limine, UKI, module_blacklist, hard freeze, system freeze, GPU hang, kernel lockup, crash with no logs.
 
 ## The machine
 
@@ -316,8 +339,8 @@ The old setup turned a lockup into silence. The new one turns it into evidence: 
 The scripts re-create this exact setup, for example after an Omarchy reinstall. They check first and skip what is already in place, back up every file they replace as `<file>.bak.<unix time>`, and refuse to run on other hardware unless given `--force`. Run them as your normal user; they call `sudo` themselves.
 
 ```bash
-git clone https://github.com/christianjgilman/omarchy-gpu-freeze-crash-fix
-cd omarchy-gpu-freeze-crash-fix
+git clone https://github.com/christianjgilman/omarchy-hyprland-intel-nvidia-hybrid-gpu-freeze-fix
+cd omarchy-hyprland-intel-nvidia-hybrid-gpu-freeze-fix
 ./install.sh --dry-run    # what would change
 ./install.sh              # apply, then reboot
 ```
