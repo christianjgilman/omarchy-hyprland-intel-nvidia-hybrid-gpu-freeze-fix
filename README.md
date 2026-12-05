@@ -9,6 +9,7 @@ Everything below was applied and verified on the laptop on December 5, 2026, inc
 - [What happened](#what-happened)
 - [What the logs show](#what-the-logs-show)
 - [Why the Intel GPU](#why-the-intel-gpu)
+- [Why the earlier fixes did not stop it](#why-the-earlier-fixes-did-not-stop-it)
 - [The fix, layer by layer](#the-fix-layer-by-layer)
 - [Everything that was done, in order](#everything-that-was-done-in-order)
 - [Verified after the reboot](#verified-after-the-reboot)
@@ -105,6 +106,25 @@ Four separate things point at the Intel GPU's software stack.
 2. **This chip's driver can freeze a whole machine without logging anything.** A laptop with the same i7-6700HQ, HD 530, nvidia-580xx 580.178.04 and linux-omarchy 7.2 hard-froze with "nothing is logged: the kernel log just stops", and `i915.enable_dc=0` fixed it ([omarchy #17097](https://github.com/omacom/omarchy/issues/17097)). An upstream report reads the same: "The journal ends mid-stream; there is no panic, Oops, NMI/hardlockup or vmcore" ([drm/i915 #17948](https://gitlab.freedesktop.org/drm/i915/kernel/-/issues/17948)). A Skylake driver commit describes a multi-monitor trigger: with "two external monitors … You'll get a few pipe underruns, and eventually the entire system will just freeze" ([torvalds/linux 656d1b89e5ff](https://github.com/torvalds/linux/commit/656d1b89e5ffb83036ab0e2a24be7558f34365c7)). A garbled Intel panel next to two frozen NVIDIA monitors matches that picture.
 3. **Chromium was sending video work to the Intel GPU.** Chromium turns VA-API hardware decode on by default on Linux (`AcceleratedVideoDecoder`, `FEATURE_ENABLED_BY_DEFAULT`), and skips NVIDIA devices unless `VaapiOnNvidiaGPUs` is set ([media_switches.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.107/media/base/media_switches.cc), [vaapi_wrapper.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.107/media/gpu/vaapi/vaapi_wrapper.cc)). So the Spotify app's video, shown on an NVIDIA monitor, was decoded by the HD 530 and handed across to the NVIDIA card frame by frame. Moving Hyprland to NVIDIA had closed one Intel-to-NVIDIA path; Chromium kept a second one open.
 4. **The SSD's boot path is the one that loads the Intel driver.** The USB installer booted where the SSD would not. What the SSD loads after the firmware logo is its own kernel and initramfs, and on Omarchy hybrids that initramfs brings up the Intel driver early, because "their iGPU still needs it for early KMS at the LUKS prompt" ([Omarchy hooks](https://github.com/omacom/omarchy/blob/v4.6.0/etc/mkinitcpio.conf.d/omarchy_hooks.conf)). That path is now gone.
+
+## Why the earlier fixes did not stop it
+
+Two fixes were tried on this laptop before this one, and it kept freezing.
+
+| | [omarchy #3242](https://github.com/omacom/omarchy/issues/3242) | [omarchy #10350](https://github.com/omacom/omarchy/issues/10350) | This fix |
+|---|---|---|---|
+| When | Filed Nov 8, 2025; applied on this laptop's previous install by Sep 5, 2026 | Dec 4, 2026 | Dec 5, 2026 |
+| What it changes | Stops the NVIDIA card from power-saving (`NVreg_DynamicPowerManagement=0x00`, udev `power/control=on`) | Hyprland renders on NVIDIA first; Intel stays as a second GPU | The Intel driver never loads, so nothing can run on the Intel GPU |
+| Intel driver loaded | yes | yes | **no** |
+| Intel drives the laptop panel, with its display power-saving on | yes | yes | **no** |
+| Chromium decodes video on Intel | yes | yes | **no** |
+| Hyprland renders on Intel | yes | no | **no** |
+
+**#3242 fixes a cause this laptop's logs never show.** The reporter's freezes followed a loop of `pci_bus 0000:01: Allocating resources` lines while the NVIDIA card changed power states. On this install that line appears in 0 of 7 boots, the freeze boot included, and the freeze boot has no NVIDIA error at all. The GTX 1060 also never powers down by itself: the driver reports `Runtime D3 status: Disabled by default`, and `DynamicPowerManagement` is already `3`, which per NVIDIA's docs leaves runtime D3 off on pre-Turing GPUs ([580.178.04 README](https://download.nvidia.com/XFree86/Linux-x86_64/580.178.04/README/dynamicpowermanagement.html)). So the `0x00` modprobe line changes nothing on this card. Its udev rule costs nothing, so it is kept as layer 5.
+
+**#10350 stopped the five i915 hangs, but it only moved Hyprland.** The December 5 freeze happened with it in place: i915 was still loaded, still drove the laptop panel with display power-saving on (the setting behind the silent freezes in [#17097](https://github.com/omacom/omarchy/issues/17097)), and Chromium still decoded video on the Intel GPU.
+
+The journal on the current install starts December 3, so freezes from September to November can no longer be checked.
 
 ## The fix, layer by layer
 
