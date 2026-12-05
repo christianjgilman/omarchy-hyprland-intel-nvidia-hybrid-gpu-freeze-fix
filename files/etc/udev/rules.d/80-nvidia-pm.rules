@@ -1,0 +1,5 @@
+# Keep every NVIDIA PCI function (GTX 1060 + its HDMI audio 01:00.1) out of runtime
+# suspend. Runtime PM of the GPU / its audio function is tied to random hard freezes on
+# Intel + GTX 1060 Optimus laptops: https://github.com/omacom/omarchy/issues/3242
+# Pascal has no runtime D3 support anyway (NVIDIA 580 README, Dynamic Power Management).
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", TEST=="power/control", ATTR{power/control}="on"

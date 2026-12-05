@@ -1,0 +1,41 @@
+# NVIDIA ONLY. The Intel iGPU (HD 530) is banned on this laptop (2026-12-05).
+#
+# The kernel never loads the Intel driver (module_blacklist=i915,xe in
+# /etc/limine-entry-tool.d/90-freeze-fixes.conf), so there is no Intel DRM
+# device for anything to use. Every setting below points the remaining APIs at
+# the GTX 1060 as well, so nothing falls back to Intel if i915 ever loads again.
+#
+# The laptop panel (eDP-1) is wired to the Intel chip, so in the desktop only
+# the HDMI and Mini-DP monitors (both on NVIDIA) work.
+#
+# To undo all of it: restore this file from git history / delete the lines,
+# delete /etc/limine-entry-tool.d/90-freeze-fixes.conf's blacklist and run
+# `sudo limine-update`.
+
+# Compositor: render and scan out on NVIDIA only. /dev/dri/cardN numbers change
+# between boots, so resolve the card from its stable PCI path at login.
+# Never list the Intel card or the firmware framebuffer (simpledrm).
+_nvidia=$(readlink -f /dev/dri/by-path/pci-0000:01:00.0-card 2>/dev/null)
+if [ -c "$_nvidia" ]; then
+  export AQ_DRM_DEVICES="$_nvidia"
+fi
+unset _nvidia
+
+# OpenGL (GLX, used by X11 apps under Xwayland): NVIDIA's libGLX.
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+
+# Vulkan: only NVIDIA's driver is visible to the Vulkan loader. VK_DRIVER_FILES
+# is the current name; VK_ICD_FILENAMES is kept for older loaders (Steam runtime,
+# AppImages).
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json
+
+# Video decode (VA-API): NVIDIA's VA-API driver (libva-nvidia-driver, NVDEC).
+# Chromium decodes with VA-API by default and skips NVIDIA's render node, so
+# before this it picked the Intel node (media/base/media_switches.cc,
+# media/gpu/vaapi/vaapi_wrapper.cc). The Intel VA-API driver is uninstalled.
+export LIBVA_DRIVER_NAME=nvidia
+
+# nvidia-vaapi-driver backend: the README says "The EGL backend is broken on driver
+# versions 525 or later"; Omarchy's default/hypr/nvidia.lua sets egl for Pascal.
+export NVD_BACKEND=direct

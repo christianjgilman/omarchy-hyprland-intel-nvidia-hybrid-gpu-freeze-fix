@@ -1,0 +1,45 @@
+#!/bin/bash
+# Confirms, once per login, that the Intel HD 530 is unused and everything runs on the
+# GTX 1060. Writes ~/.local/state/nvidia-only-check.log and shows a notification.
+# Added 2026-12-05 with the Intel GPU ban (see ~/.config/uwsm/env-hyprland).
+
+log="$HOME/.local/state/nvidia-only-check.log"
+mkdir -p "${log%/*}"
+fail=()
+
+lsmod | grep -qw i915 && fail+=("Intel driver i915 is loaded")
+lsmod | grep -qw xe && fail+=("Intel driver xe is loaded")
+
+for d in /sys/class/drm/card*; do
+  [[ -e $d/device/driver ]] || continue
+  drv=$(basename "$(readlink -f "$d/device/driver")")
+  [[ $drv == i915 || $drv == xe ]] && fail+=("Intel DRM device $(basename "$d") exists")
+done
+
+nvidia_card=$(readlink -f /dev/dri/by-path/pci-0000:01:00.0-card 2>/dev/null)
+[[ -c $nvidia_card ]] || fail+=("NVIDIA DRM card missing")
+
+hp=$(pgrep -x Hyprland | head -1)
+if [[ -n $hp ]]; then
+  henv=$(tr '\0' '\n' < "/proc/$hp/environ")
+  grep -qx "AQ_DRM_DEVICES=$nvidia_card" <<<"$henv" || fail+=("Hyprland not pinned to NVIDIA only")
+  grep -qx "LIBVA_DRIVER_NAME=nvidia" <<<"$henv" || fail+=("video decode not set to NVIDIA")
+  grep -qx "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json" <<<"$henv" || fail+=("Vulkan not pinned to NVIDIA")
+fi
+
+for p in /proc/[0-9]*; do
+  for f in "$p"/fdinfo/*; do
+    grep -qs "drm-driver:.*\(i915\|xe\)" "$f" && { fail+=("$(cat "$p/comm" 2>/dev/null) has the Intel GPU open"); break; }
+  done
+done
+
+{
+  echo "== $(date -Is) boot $(cat /proc/sys/kernel/random/boot_id)"
+  if ((${#fail[@]})); then printf "FAIL: %s\n" "${fail[@]}" | sort -u; else echo "OK: Intel GPU unused, everything on NVIDIA"; fi
+} >>"$log"
+
+if ((${#fail[@]})); then
+  notify-send -u critical "Intel GPU check FAILED" "$(printf '%s\n' "${fail[@]}" | sort -u | head -5)"
+  exit 1
+fi
+notify-send "NVIDIA only ✓" "Intel GPU is off. Everything runs on the GTX 1060."
